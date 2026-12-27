@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 /// Used when no upstream table names a target, so a native-only submit is not empty.
 pub const NATIVE_TARGETS_WHEN_NO_UPSTREAM: &[u32] = &[1, 2, 3, 6, 12, 24, 48, 144, 504, 1008];
 
+/// Node cap on targets in a native read and quotes in an external submit.
+/// Decision: docs/decisions/max-quotes-is-sixty-four.md
 pub const MAX_QUOTES: usize = 64;
 
 #[derive(Debug, Clone)]
@@ -24,6 +26,8 @@ pub struct Planned {
     pub blend_min: Vec<(u32, u64)>,
 }
 
+/// Upstream targets when any exist; otherwise the LND default list.
+/// Decision: docs/decisions/native-asks-upstream-targets.md
 pub fn targets_to_ask(upstream_targets: &[u32]) -> Vec<u32> {
     let mut targets = upstream_targets.to_vec();
     if targets.is_empty() {
@@ -36,6 +40,8 @@ pub fn targets_to_ask(upstream_targets: &[u32]) -> Vec<u32> {
 }
 
 /// `mergeFeeEstimates` on sat/kvB, after the priority order and the lag drop.
+/// Submit uses this integer path, not `blend_lnzap`.
+/// Decision: docs/decisions/plan-uses-integer-sat-kvb.md
 pub fn plan(config: &FeesConfig, native: FeeSource, upstream: &[FeeSource]) -> Planned {
     let healthy: Vec<&FeeSource> = upstream
         .iter()
@@ -60,6 +66,8 @@ pub fn plan(config: &FeesConfig, native: FeeSource, upstream: &[FeeSource]) -> P
     }
 }
 
+/// Priority is an order, not a whitelist. Unlisted ids sort last, then by id.
+/// Decision: docs/decisions/unknown-priority-ids-stay-last.md
 fn priority_index(priority: &[String], id: &str) -> (usize, String) {
     match priority.iter().position(|name| name == id) {
         Some(index) => (index, String::new()),
@@ -67,6 +75,8 @@ fn priority_index(priority: &[String], id: &str) -> (usize, String) {
     }
 }
 
+/// Keep a quote only when it is a longer target and a cheaper fee than every accepted quote.
+/// Decision: docs/decisions/blend-keeps-longer-and-cheaper.md
 fn merge_fee_estimates(sources: &[&FeeSource]) -> Vec<(u32, u64)> {
     let mut merged: Vec<(u32, u64)> = Vec::new();
     for source in sources {
