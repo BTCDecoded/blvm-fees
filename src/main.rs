@@ -74,6 +74,8 @@ async fn submit_cycle(node: &dyn NodeAPI, module_id: &str, config: &FeesConfig) 
         if module.module_name == MODULE_NAME {
             continue;
         }
+        // Ask every other module for sources and fee_table. Do not pin one module name.
+        // Decision: docs/decisions/probe-every-other-module.md
         let call = node.call_module(Some(&module.module_id), "sources", b"{}".to_vec());
         let Ok(Ok(body)) = tokio::time::timeout(timeout, call).await else {
             continue;
@@ -110,6 +112,8 @@ async fn submit_cycle(node: &dyn NodeAPI, module_id: &str, config: &FeesConfig) 
         }
     }
     let targets = targets_to_ask(&upstream_targets);
+    // Combined conservative native quotes are the merge input.
+    // Decision: docs/decisions/native-read-combined-conservative.md
     let Ok(native) = node
         .get_fee_table("combined", "conservative", &targets)
         .await
@@ -124,6 +128,8 @@ async fn submit_cycle(node: &dyn NodeAPI, module_id: &str, config: &FeesConfig) 
             .iter()
             .filter_map(|(target, quote)| quote.as_ref().map(|quote| (*target, quote.sat_per_kvb)))
             .collect(),
+        // Native stays in the merge even when it lags the best source.
+        // Decision: docs/decisions/native-is-lag-exempt.md
         lag_exempt: true,
     };
     if native_source.quotes.is_empty() {
@@ -139,12 +145,18 @@ async fn submit_cycle(node: &dyn NodeAPI, module_id: &str, config: &FeesConfig) 
             continue;
         }
         if index > 0 {
+            // The node accepts one table per module per second.
+            // Decision: docs/decisions/second-submit-waits-one-second.md
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
+        // Stamp the native tip the quotes were read against, not an upstream height.
+        // Decision: docs/decisions/submit-stamps-native-tip.md
         let table = ExternalFeeTableWire {
             estimator: name.to_string(),
             tip_hash: native.tip_hash,
             upstream_height: native.tip_height,
+            // mode None applies the table to both conservative and economical.
+            // Decision: docs/decisions/submit-mode-none.md
             mode: None,
             quotes,
         };
@@ -240,6 +252,8 @@ async fn main() -> Result<()> {
             subcommands: Vec::new(),
         },
         &[],
+        // Fresh native table wakes submit; the interval is the fallback.
+        // Decision: docs/decisions/fee-table-ready-wakes-submit.md
         vec![EventType::FeeTableReady],
         |_invocation, _ctx, _module, _cli| {
             blvm_node::module::ipc::protocol::InvocationResultMessage {
